@@ -21,7 +21,7 @@ function ensureDirectoryExistence() {
 export function loadUserData(userId: number): UserData {
   ensureDirectoryExistence();
   const data: StorageData = JSON.parse(fs.readFileSync(STORAGE_FILE, 'utf-8'));
-  return data[userId.toString()] || { tasks: [], filter: 'all' };
+  return data[userId.toString()] || { state: 'idle' };
 }
 
 export function saveUserData(userId: number, userData: UserData) {
