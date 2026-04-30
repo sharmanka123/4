@@ -1,5 +1,5 @@
 import * as dotenv from 'dotenv';
-import { setupBot } from './bot.js';
+import { setupBot } from './bot.ts';
 
 dotenv.config();
 
