@@ -1,9 +1,9 @@
 import fs from 'fs';
 import path from 'path';
-import { Task, UserData } from './types.js';
+import { UserData } from './types.js';
 
 const STORAGE_DIR = './data';
-const STORAGE_FILE = path.join(STORAGE_DIR, 'tasks.json');
+const STORAGE_FILE = path.join(STORAGE_DIR, 'users.json');
 
 interface StorageData {
   [userId: string]: UserData;

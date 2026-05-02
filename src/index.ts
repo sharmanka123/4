@@ -1,5 +1,5 @@
 import * as dotenv from 'dotenv';
-import { setupBot } from './bot.ts';
+import { setupBot } from './bot.js';
 
 dotenv.config();
 
@@ -10,10 +10,13 @@ if (!token) {
   process.exit(1);
 }
 
+console.log('Starting bot...');
 const bot = setupBot(token);
 
 bot.launch().then(() => {
   console.log('Bot is running...');
+}).catch(err => {
+  console.error('Error launching bot:', err);
 });
 
 // Enable graceful stop

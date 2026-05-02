@@ -1,5 +1,5 @@
 import { Telegraf, Context, Markup } from 'telegraf';
-import { loadUserData, saveUserData } from './storage.ts';
+import { loadUserData, saveUserData } from './storage.js';
 import { UserData, Profile } from './types.js';
 
 export function calculateBMR(weight: number, height: number, age: number, sex: 'male' | 'female'): number {
