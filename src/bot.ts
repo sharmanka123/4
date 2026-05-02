@@ -1,6 +1,6 @@
 import { Telegraf, Context, Markup } from 'telegraf';
-import { loadUserData, saveUserData } from './storage.js';
-import { UserData, Profile } from './types.js';
+import { getMemoryState, saveMemoryState, saveProfile, loadProfile, addMeal, getTodayMeals } from './storage.js';
+import { UserData, Profile, Meal } from './types.js';
 
 export function calculateBMR(weight: number, height: number, age: number, sex: 'male' | 'female'): number {
   if (sex === 'male') {
@@ -23,34 +23,30 @@ export function calculateTDEE(bmr: number, activity: 'low' | 'light' | 'medium' 
 export function setupBot(token: string) {
   const bot = new Telegraf<Context>(token);
 
-  // /start command
   bot.start((ctx) => {
     ctx.reply('Привіт! 👋 Я бот для підрахунку калорій.\nВикористовуй /set_profile, щоб налаштувати свій профіль.');
   });
 
-  // /help command
   bot.help((ctx) => {
-    ctx.reply('Доступні команди:\n/set_profile - Налаштувати дані профілю\n/my_profile - Переглянути свій профіль\n/help - Список команд');
+    ctx.reply('Доступні команди:\n/set_profile - Налаштувати дані профілю\n/my_profile - Переглянути свій профіль\n/add_meal - Додати прийом їжі\n/today - Прийоми їжі за сьогодні\n/help - Список команд');
   });
 
-  // /set_profile command
   bot.command('set_profile', (ctx) => {
     const userId = ctx.from!.id;
     const userData: UserData = { state: 'waiting_age', tempProfile: {} };
-    saveUserData(userId, userData);
+    saveMemoryState(userId, userData);
     ctx.reply('Введіть свій вік (10-100):');
   });
 
-  // /my_profile command
-  bot.command('my_profile', (ctx) => {
+  bot.command('my_profile', async (ctx) => {
     const userId = ctx.from!.id;
-    const userData = loadUserData(userId);
+    const profile = await loadProfile(userId);
 
-    if (!userData.profile) {
+    if (!profile) {
       return ctx.reply('Ваш профіль ще не налаштований. Використовуйте /set_profile.');
     }
 
-    const { age, height, weight, sex, activity, bmr, tdee } = userData.profile;
+    const { age, height, weight, sex, activity, bmr, tdee } = profile;
     const msg = `📋 *Ваш профіль:*\n\n` +
                 `🎂 Вік: ${age}\n` +
                 `📏 Зріст: ${height} см\n` +
@@ -63,10 +59,38 @@ export function setupBot(token: string) {
     ctx.replyWithMarkdown(msg);
   });
 
-  // Message handler for conversation
+  bot.command('add_meal', (ctx) => {
+    const userId = ctx.from!.id;
+    const userData = getMemoryState(userId);
+    userData.state = 'waiting_meal';
+    saveMemoryState(userId, userData);
+    ctx.reply('Що ви їли?');
+  });
+
+  bot.command('today', async (ctx) => {
+    const userId = ctx.from!.id;
+    const meals = await getTodayMeals(userId);
+
+    if (meals.length === 0) {
+      return ctx.reply('Сьогодні ще немає записаних прийомів їжі.');
+    }
+
+    let totalCalories = 0;
+    let msg = `📅 *Сьогодні ви зʼїли:*\n\n`;
+
+    meals.forEach((meal, index) => {
+      totalCalories += meal.calories_estimated;
+      const time = meal.timestamp ? meal.timestamp.split(' ')[1].substring(0, 5) : '';
+      msg += `${index + 1}. 🍴 ${meal.raw_text} [${time}]\n`;
+    });
+
+    msg += `\n*Всього:* ${totalCalories} kcal`;
+    ctx.replyWithMarkdown(msg);
+  });
+
   bot.on('text', async (ctx) => {
     const userId = ctx.from!.id;
-    const userData = loadUserData(userId);
+    const userData = getMemoryState(userId);
     const text = ctx.message.text.trim();
 
     if (userData.state === 'idle') return;
@@ -79,7 +103,7 @@ export function setupBot(token: string) {
         }
         userData.tempProfile!.age = age;
         userData.state = 'waiting_height';
-        saveUserData(userId, userData);
+        saveMemoryState(userId, userData);
         ctx.reply('Введіть свій зріст у см (100-250):');
         break;
       }
@@ -91,7 +115,7 @@ export function setupBot(token: string) {
         }
         userData.tempProfile!.height = height;
         userData.state = 'waiting_weight';
-        saveUserData(userId, userData);
+        saveMemoryState(userId, userData);
         ctx.reply('Введіть свою вагу у кг (30-300):');
         break;
       }
@@ -103,7 +127,7 @@ export function setupBot(token: string) {
         }
         userData.tempProfile!.weight = weight;
         userData.state = 'waiting_sex';
-        saveUserData(userId, userData);
+        saveMemoryState(userId, userData);
         ctx.reply('Оберіть стать:', Markup.keyboard([['male', 'female']]).oneTime().resize());
         break;
       }
@@ -114,7 +138,7 @@ export function setupBot(token: string) {
         }
         userData.tempProfile!.sex = text as 'male' | 'female';
         userData.state = 'waiting_activity';
-        saveUserData(userId, userData);
+        saveMemoryState(userId, userData);
         ctx.reply('Оберіть рівень активності:', Markup.keyboard([
           ['low', 'light'],
           ['medium', 'high']
@@ -143,16 +167,47 @@ export function setupBot(token: string) {
           tdee: tdee
         };
 
-        userData.profile = profile;
+        await saveProfile(userId, profile);
         userData.state = 'idle';
         userData.tempProfile = undefined;
-        saveUserData(userId, userData);
+        saveMemoryState(userId, userData);
 
         const resultMsg = `✅ Профіль збережено!\n\n` +
                           `🔥 Ваш BMR: ${bmr.toFixed(2)} ккал\n` +
                           `🚀 Ваш TDEE: ${tdee.toFixed(2)} ккал`;
         
         ctx.reply(resultMsg, Markup.removeKeyboard());
+        break;
+      }
+
+      case 'waiting_meal': {
+        userData.tempMeal = {
+          user_id: userId,
+          raw_text: text
+        };
+        userData.state = 'waiting_meal_calories';
+        saveMemoryState(userId, userData);
+        ctx.reply('Скільки в цьому було калорій? (напишіть число)');
+        break;
+      }
+
+      case 'waiting_meal_calories': {
+        const calories = parseInt(text);
+        if (isNaN(calories) || calories < 0) {
+          return ctx.reply('Будь ласка, введіть число калорій:');
+        }
+
+        const meal: Meal = {
+          user_id: userId,
+          raw_text: userData.tempMeal!.raw_text!,
+          calories_estimated: calories
+        };
+        
+        await addMeal(meal);
+        userData.state = 'idle';
+        userData.tempMeal = undefined;
+        saveMemoryState(userId, userData);
+        ctx.reply('Прийом їжі збережено ✅');
         break;
       }
     }
